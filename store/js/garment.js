@@ -118,7 +118,7 @@ const Garment = (() => {
       const b1 = blur(m, thin || 4), b2 = thin ? b1 : blur(m, 13, !p.lift), b3 = thin ? b1 : blur(m, 34, !p.lift);
       const h = new Float32Array(N), q = v => Math.pow(Math.max(0, 2 * v - 1), .62);
       const soft = p.mat === 'lining' ? 0 : 1;
-      for (let i = 0; i < N; i++) h[i] = m[i] > .02 ? soft * (q(b1[i]) * (thin ? 6 : 5) + q(b2[i]) * (thin ? 0 : 15) + q(b3[i]) * (thin ? 0 : 30) + (thin ? 0 : folds[i])) : 0;
+      for (let i = 0; i < N; i++) h[i] = m[i] > .02 ? soft * (q(b1[i]) * (thin ? 6 : 5) + q(b2[i]) * (thin ? 0 : 15) + b3[i] * (thin ? 0 : 42) + (thin ? 0 : folds[i])) : 0;
       const cast = blur(m, p.lift ? 13 : 8), drop = (p.lift ? 11 : 6) * LW;
       for (let y = 1; y < LH - 1; y++) for (let x = 1; x < LW - 1; x++) {
         const i = y * LW + x;
@@ -181,7 +181,7 @@ const Garment = (() => {
     int k=uKnit; float e=.9,h=hgt(p,k,m);
     vec2 nd=uCloth>.5?vec2(noise(P*.9)-.5,noise(P*.9+9.)-.5)*.35:vec2(h-hgt(p+vec2(e,0.),k,m),h-hgt(p+vec2(0.,e),k,m))/e;
     vec3 col=lin(uBody),thr=lin(uThread); float metal=0.,cav=mix(.62,1.,clamp(fine(p,k,m)/1.5,0.,1.));
-    if(uCloth>.5) cav=1.; if(k==1&&m==0) cav*=mix(.5,1.,smoothstep(0.,7.,macro(p,k,m)));
+    if(uCloth>.5) cav=1.; if(k==1&&m==0) cav*=mix(.7,1.,smoothstep(0.,7.,macro(p,k,m)));
     if(m==1) {col=lin(uTrim);cav*=mix(.6,1.,macro(p,k,m)/5.);}
     if(m==5) col=lin(uTrim); if(m==2) {col=lin(uBody)*.7;cav=1.;}
     if(m==3) {col=thr;metal=1.;cav=1.;}
@@ -200,7 +200,7 @@ const Garment = (() => {
     vec2 at=uCloth>.5?v:uv; vec3 L=normalize(vec3(uLight.xy-at,uLight.z)),L2=normalize(vec3(.75,-.1,.5)),V=vec3(0.,0.,1.);
     float d=max((dot(N,L)+.22)/1.22,0.),d2=max(dot(N,L2),0.); float sp=pow(max(dot(N,normalize(L+V)),0.),mix(14.,34.,metal));
     float rim=pow(1.-N.z,2.2);
-    vec3 c=col*(d*1.22*vec3(1.05,1.,.93)+d2*.26*vec3(1.,.82,.66)+.13)*cav*ao;
+    vec3 c=col*(d*1.36*vec3(1.)+d2*.26*vec3(1.)+.13)*cav*ao;
     c+=(col*(uCloth>.5?1.6:.7)+(uCloth>.5?.0:.03))*rim*.55*ao*(.4+d); c+=sp*mix(uCloth>.5?col*.5:vec3(.018),col*1.5+.06,metal)*ao;
     c=c/(1.+c*.22); o=vec4(pow(c,vec3(1./2.2)),1.)*alpha;
   }`;
@@ -234,7 +234,7 @@ const Garment = (() => {
     return true;
   }
   const rgb = h => [1, 3, 5].map(i => parseInt((h || '#000000').slice(i, i + 2), 16) / 255);
-  const SERIF = 'Forum, Georgia, serif';
+  const SERIF = '"Bodoni Moda", Didot, Georgia, serif';
 
   /* ---------- house artwork: crest, woven tile, lettering ---------- */
   function lozenge(c, x, y, rx, ry) { c.beginPath(); c.moveTo(x, y - ry); c.lineTo(x + rx, y); c.lineTo(x, y + ry); c.lineTo(x - rx, y); c.closePath(); }
@@ -300,7 +300,7 @@ const Garment = (() => {
       gl.uniform1i(U('uSatin'), spec.emblem === 'art' ? 0 : 1);
     }
     const vw = o.view || [.5, .5, 1];
-    gl.uniform4f(U('uView'), vw[0], vw[1], vw[2], vw[2]);
+    gl.uniform4f(U('uView'), vw[0], vw[1], vw[2], vw[3] || vw[2]);
     gl.uniform3fv(U('uBody'), rgb(spec.body)); gl.uniform3fv(U('uTrim'), rgb(spec.trim)); gl.uniform3fv(U('uThread'), rgb(spec.thread));
     const l = o.light || [.12, -.05]; gl.uniform3f(U('uLight'), l[0], l[1], .62);
     gl.uniform1i(U('uKnit'), KNITS[spec.knit] || 0); gl.uniform1f(U('uCloth'), o.cloth ? 1 : 0); gl.uniform1f(U('uAspect'), w / h);
@@ -313,13 +313,13 @@ const Garment = (() => {
     const c = canvas.getContext('2d'), w = canvas.width, h = canvas.height;
     const src = draw(spec, { ...o, w, h }); c.clearRect(0, 0, w, h); c.imageSmoothingQuality = 'high';
     if (src) {
-      c.save(); if (!o.cloth && !o.view) { c.shadowColor = 'rgba(12,2,2,.55)'; c.shadowBlur = w * .05; c.shadowOffsetY = h * .022; }
+      c.save(); if (!o.cloth && !o.view) { c.shadowColor = 'rgba(0,0,0,.3)'; c.shadowBlur = w * .05; c.shadowOffsetY = h * .022; }
       c.drawImage(src, 0, 0, w, h); c.restore(); return;
     }
     if (o.cloth) { c.fillStyle = spec.body; c.fillRect(0, 0, w, h); return; }
     c.save(); c.scale(w / W, h / H); c.lineWidth = 2;
     for (const p of SHAPES[spec.type] || SHAPES.sweater) {
-      c.fillStyle = p.mat === 'rib' ? spec.trim : p.mat === 'lining' ? '#1a0806' : spec.body; c.strokeStyle = spec.thread; drawPart(c, p, 0); drawPart(c, p, 1);
+      c.fillStyle = p.mat === 'rib' ? spec.trim : p.mat === 'lining' ? '#111' : spec.body; c.strokeStyle = spec.thread; drawPart(c, p, 0); drawPart(c, p, 1);
     }
     c.restore();
   }

@@ -8,8 +8,21 @@
   const load = (k, d) => { try { return JSON.parse(localStorage.getItem(KEY + k)) ?? d; } catch { return d; } };
   const keep = (k, v) => { try { localStorage.setItem(KEY + k, JSON.stringify(v)); return true; } catch { return false; } };
 
-  let store = { ...copy(DEFAULT_STORE), ...load('store', {}) }, bag = load('bag', []), ship = load('ship', {});
-  const NEW_DRAFT = { type: 'turtleneck', knit: 'cable', body: '#640e1a', trim: '#560b16', thread: '#cda75f', emblem: 'none', text: '', art: '', place: 'chest', size: 50, name: '', price: 950 };
+  /* A store saved under the first look keeps its edits, photos and added designs, and takes the new colors. */
+  function newLook(s) {
+    if (!s || s.look === DEFAULT_STORE.look) return s || {};
+    keep('store-first-look', s);
+    const base = copy(DEFAULT_STORE), was = FIRST_LOOK, products = [];
+    for (const p of s.products || []) {
+      const n = base.products.find(x => x.id === p.id);
+      if (!n) { if (!was.cut.includes(p.id) || p.photo) products.push(p); continue; }
+      products.push({ ...n, name: p.name, price: p.price, desc: was.desc[p.id] === p.desc ? n.desc : p.desc, ...(p.photo && { photo: p.photo }) });
+    }
+    const out = { ...base, brand: s.brand, headline: s.headline === was.headline ? base.headline : s.headline, intro: s.intro === was.intro ? base.intro : s.intro, products };
+    keep('store', out); return out;
+  }
+  let store = { ...copy(DEFAULT_STORE), ...newLook(load('store', null)) }, bag = load('bag', []), ship = load('ship', {});
+  const NEW_DRAFT = { type: 'turtleneck', knit: 'cable', body: '#1b1b1b', trim: '#151515', thread: '#e9e9e9', emblem: 'none', text: '', art: '', place: 'chest', size: 50, name: '', price: 950 };
   let draft = { ...NEW_DRAFT, ...load('draft', {}) }, query = '', sort = 'featured', pick = {}, zoomLight = null, order = null;
 
   const spec = (p, c = 0) => { const [, body, trim, thread] = p.colors[c] || p.colors[0]; return { type: p.type, knit: p.knit, emblem: p.emblem, text: p.text, art: p.art, place: p.place, size: p.size, body, trim, thread }; };
@@ -34,12 +47,11 @@
   const watch = root => $$('canvas[data-g]', root).forEach(c => see.observe(c));
   const repaintAll = () => $$('canvas[data-g]').forEach(c => c.done && queue(c));
   addEventListener('garment-repaint', repaintAll);
-  document.fonts?.load('40px Forum').then(() => { Garment.setBrand(store.brand); repaintAll(); }).catch(() => {});
+  document.fonts?.load('40px "Bodoni Moda"').then(() => { Garment.setBrand(store.brand); repaintAll(); fit(); }).catch(() => {});
 
   /* ---------- shared pieces ---------- */
-  const card = p => `<a class="card" href="#item-${p.id}"><span class="tile">${picture(p, 0, 560)}</span>
-    <span class="info"><h3>${esc(p.name)}</h3><b class="price" style="font-weight:500">${money(p.price)}</b><span>${TYPE_ONE[p.type]}</span>
-    <span class="dots" aria-label="${p.colors.length} colours">${p.colors.map(c => `<i style="background:${esc(c[1])}"></i>`).join('')}</span></span></a>`;
+  const card = (p, w) => `<a class="card" href="#item-${p.id}"><span class="tile">${picture(p, 0, w > 1 ? w : 560)}</span>
+    <span class="info"><h3>${esc(p.name)}</h3><span class="price">${money(p.price)}</span></span></a>`;
   const chips = (act, opts, on) => `<div class="opts">${Object.entries(opts).map(([k, v]) => `<button class="chip" data-act="${act}" data-v="${k}" aria-pressed="${k === on}">${v}</button>`).join('')}</div>`;
   const count = () => bag.reduce((n, l) => n + l.qty, 0), total = () => bag.reduce((n, l) => n + l.qty * l.price, 0);
 
@@ -50,49 +62,53 @@
     $('#top').innerHTML = `<nav aria-label="Shop">${Object.entries(TYPES).map(([k, v]) => `<a href="#shop-${v.toLowerCase()}"${on('shop-' + v.toLowerCase())}>${v}</a>`).join('')}<a class="small" href="#studio"${on('studio')}>Studio</a><a class="small" href="#manage"${on('manage')}>Manage</a></nav>
       <a class="mark" href="#home">${esc(store.brand)}</a>
       <nav aria-label="Account"><a href="#studio"${on('studio')}>Studio</a><a href="#manage"${on('manage')}>Manage</a><button data-act="bag">Bag<span id="n">${count()}</span></button></nav>`;
-    $('#foot').innerHTML = `<div><a class="mark" href="#home">${esc(store.brand)}</a><p class="soft">${esc(store.intro)}</p></div>
-      <div><a href="#shop">Everything</a>${Object.values(TYPES).map(v => `<a href="#shop-${v.toLowerCase()}">${v}</a>`).join('')}</div>
-      <div><a href="#studio">Design your own</a><a href="#manage">Manage the store</a></div>
-      <p class="note">Preview store. Products, prices and fabrics are samples, and no payment is taken.</p>`;
+    $('#foot').innerHTML = `<a class="mark" href="#home">${esc(store.brand)}</a><a href="#shop">Shop</a><a href="#studio">Studio</a><a href="#manage">Manage</a>
+      <p class="note">Preview store. Products and prices are samples, and no payment is taken.</p>`;
   }
+  /* The house name fills the first screen from edge to edge, whatever its length. */
+  const shortName = () => store.brand.replace(/^(maison|house of|the|le|la)\s+/i, '').trim() || 'Maison';
+  function fit() {
+    const w = $('.word span'); if (!w) return; const box = w.parentElement; box.style.fontSize = '100px';
+    box.style.fontSize = Math.min(100 * innerWidth * .97 / w.offsetWidth, innerHeight * .8) + 'px';
+  }
+  addEventListener('resize', fit);
 
   /* ---------- pages ---------- */
   const pages = {
     home() {
-      const ps = store.products, lead = ps[0], by = t => ps.find(p => p.type === t && !p.photo), hue = lead?.colors[1] ? 1 : 0, cl = lead ? spec(lead, hue) : draft;
-      return `<section class="hero">${art({ body: store.theme.ground, trim: '#000000', thread: '#000000', knit: 'jersey' }, { cloth: 1, w: 1500, h: 860 }, 'drape')}
-        <div><h1>${esc(store.headline)}</h1><p>${esc(store.intro)}</p><div class="row"><a class="btn" href="#shop">Shop the collection</a><a class="btn line" href="#studio">Design your own</a></div></div>
-        ${lead ? `<a href="#item-${lead.id}" data-act="lead" data-v="${hue}" aria-label="${esc(lead.name)}">${lead.photo ? `<img class="worn" src="${esc(lead.photo)}" alt="">` : art(cl, { w: 1000 }, 'worn lit morph', lead.name)}</a>` : ''}</section>
-        <section class="band" style="background:var(--deep)"><div class="head"><h2>The collection</h2><div class="arrows"><button data-act="rail" data-v="-1" aria-label="Previous">‹</button><button data-act="rail" data-v="1" aria-label="Next">›</button></div></div>
-        <div class="rail" tabindex="0" aria-label="The collection">${ps.slice(0, 8).map(card).join('')}</div></section>
-        <section class="cats">${Object.entries(TYPES).map(([k, v]) => { const p = by(k); return `<a href="#shop-${v.toLowerCase()}">${p ? art(spec(p, k === 'tee' ? 0 : 1), { w: 560 }) : ''}<span>${v}</span></a>`; }).join('')}</section>
-        <section class="macro">${art({ ...cl, type: 'turtleneck', knit: 'cable', body: '#b98a55', trim: '#a97b48', emblem: 'none' }, { w: 1000, h: 860, view: [.5, .56, .3] })}
-        <div><h2>Draw it yourself</h2><p>Choose the garment, the stitch and every colour. Put your own artwork on the chest, then add it to the store or to your bag.</p><a class="btn" href="#studio">Open the studio</a></div></section>`;
+      const ps = store.products, lead = ps[0];
+      return `<section class="hero"><div class="word" aria-hidden="true"><span>${esc(shortName())}</span></div>
+        ${lead ? `<a class="lead" href="#item-${lead.id}" aria-label="${esc(lead.name)}">${lead.photo ? `<img class="worn" src="${esc(lead.photo)}" alt="">` : art(spec(lead), { w: 1000 }, 'worn lit morph', lead.name)}</a>` : ''}
+        <div class="foot"><p>${esc(store.headline)}</p><a class="link" href="#shop">Shop all</a></div></section>
+        <section class="grid edit">${ps.slice(1, 6).map(p => card(p, 760)).join('')}</section>
+        <section class="band done"><h2>${esc(store.intro)}</h2><a class="btn" href="#shop">See all ${ps.length} pieces</a></section>
+        <section class="macro">${art({ type: 'turtleneck', knit: 'cable', body: '#1e1e1e', trim: '#161616', thread: '#ffffff', emblem: 'none' }, { w: 1500, h: 860, view: [.5, .56, .36, .206] })}
+        <div><h2>Make your own</h2><a class="btn" href="#studio">Open the studio</a></div></section>`;
     },
     shop(cat) {
       const t = Object.keys(TYPES).find(k => TYPES[k].toLowerCase() === cat);
       return `<section class="band" style="padding-top:48px"><div class="head"><h1>${t ? TYPES[t] : 'The collection'}</h1></div>
         <div class="tools"><div class="tabs"><a href="#shop"${t ? '' : ' aria-current="page"'}>Everything</a>${Object.entries(TYPES).map(([k, v]) => `<a href="#shop-${v.toLowerCase()}"${k === t ? ' aria-current="page"' : ''}>${v}</a>`).join('')}</div>
-        <input id="find" type="search" placeholder="Search by name or colour" aria-label="Search" value="${esc(query)}">
+        <input id="find" type="search" placeholder="Search by name or color" aria-label="Search" value="${esc(query)}">
         <select id="sort" aria-label="Sort">${[['featured', 'Featured'], ['low', 'Price, low to high'], ['high', 'Price, high to low'], ['name', 'Name']].map(([k, v]) => `<option value="${k}"${k === sort ? ' selected' : ''}>${v}</option>`).join('')}</select></div>
         <div class="grid" id="results" data-t="${t || ''}">${results(t)}</div></section>`;
     },
     item(id) {
       const p = find(id); if (!p) return pages.missing();
       if (pick.id !== id) pick = { id, c: 0, size: '' };
-      return `<section class="item"><div class="shots" id="shots">${shots(p)}</div><div class="buy"><div><h1>${esc(p.name)}</h1><p class="soft" style="margin-top:8px">${TYPE_ONE[p.type]}</p></div><p class="price">${money(p.price)}</p><p>${esc(p.desc)}</p>
-        <fieldset><legend>Colour: <span id="cname">${esc(p.colors[pick.c][0])}</span></legend><div class="opts">${p.colors.map((c, i) => `<button class="sw" style="background:linear-gradient(135deg,${esc(c[1])} 62%,${esc(c[3])} 62%)" data-act="colour" data-v="${i}" aria-label="${esc(c[0])}" aria-pressed="${i === pick.c}"></button>`).join('')}</div></fieldset>
+      return `<section class="item"><div class="shots" id="shots">${shots(p)}</div><div class="buy"><div><h1>${esc(p.name)}</h1><p class="price">${money(p.price)}</p></div><p>${esc(p.desc)}</p>
+        <fieldset><legend>Color: <span id="cname">${esc(p.colors[pick.c][0])}</span></legend><div class="opts">${p.colors.map((c, i) => `<button class="sw" style="background:linear-gradient(135deg,${esc(c[1])} 62%,${esc(c[3])} 62%)" data-act="colour" data-v="${i}" aria-label="${esc(c[0])}" aria-pressed="${i === pick.c}"></button>`).join('')}</div></fieldset>
         <fieldset><legend id="slab">Size</legend>${chips('size', Object.fromEntries(SIZES.map(s => [s, s])), pick.size)}</fieldset>
-        <div class="row"><button class="btn" style="flex:1" data-act="add">Add to bag</button><button class="btn line" data-act="remix">Customise this</button></div>
+        <div class="row"><button class="btn" style="flex:1" data-act="add">Add to bag</button><button class="btn line" data-act="remix">Customize this</button></div>
         <dl><dt>Fabric</dt><dd>${esc(p.fabric)}</dd><dt>Stitch</dt><dd>${KNIT_NAMES[p.knit]}</dd><dt>Care</dt><dd>Hand wash cold, dry flat</dd></dl></div></section>
-        <section class="band" style="background:var(--deep)"><div class="head"><h2>Goes well beside it</h2></div><div class="rail" tabindex="0" aria-label="More products">${store.products.filter(x => x.id !== id).sort((a, b) => (b.type === p.type) - (a.type === p.type)).slice(0, 5).map(card).join('')}</div></section>`;
+        <section class="band" style="padding-bottom:0"><div class="head"><h2>More</h2></div><div class="rail" tabindex="0" aria-label="More products">${store.products.filter(x => x.id !== id).sort((a, b) => (b.type === p.type) - (a.type === p.type)).slice(0, 5).map(p => card(p)).join('')}</div></section>`;
     },
     studio() {
       const d = draft, col = (k, n) => `<label class="pick"><input type="color" id="d-${k}" data-d="${k}" value="${esc(d[k])}">${n}</label>`;
-      return `<section class="studio"><div class="stage">${art(d, { w: 1000 }, 'lit', 'Your design')}</div><div class="panel"><div><h1>Design your own</h1><p class="soft" style="margin-top:10px">Every change shows on the garment straight away, and your draft is saved in this browser.</p></div>
+      return `<section class="studio"><div class="stage">${art(d, { w: 1000 }, 'lit', 'Your design')}</div><div class="panel"><div><h1>Design your own</h1><p class="soft" style="margin-top:10px">Pick a piece and change anything. It saves as you go.</p></div>
         <fieldset><legend>Garment</legend>${chips('d-type', TYPE_ONE, d.type)}</fieldset><fieldset><legend>Stitch</legend>${chips('d-knit', KNIT_NAMES, d.knit)}</fieldset>
-        <fieldset><legend>Colours</legend><div class="picks">${col('body', 'Body')}${col('trim', 'Trim')}${col('thread', 'Thread')}</div>
-        <div class="opts" style="margin-top:6px">${[['#640e1a', '#560b16', '#cda75f'], ['#4a2a1a', '#351c11', '#cfa658'], ['#bd944b', '#5a1018', '#5a1018'], ['#eadfc8', '#6b111d', '#cda75f'], ['#1d1a1f', '#151317', '#d2ab60'], ['#b98a55', '#4a2a1a', '#f0e0c0']].map((c, i) => `<button class="sw" data-act="combo" data-v="${c}" aria-label="Colour set ${i + 1}" style="background:linear-gradient(135deg,${c[0]} 50%,${c[1]} 50% 72%,${c[2]} 72%)"></button>`).join('')}</div></fieldset>
+        <fieldset><legend>Colors</legend><div class="picks">${col('body', 'Body')}${col('trim', 'Trim')}${col('thread', 'Thread')}</div>
+        <div class="opts" style="margin-top:6px">${[['#1b1b1b', '#151515', '#e9e9e9'], ['#f1f1ef', '#e9e9e7', '#1a1a1a'], ['#f1f1ef', '#1a1a1a', '#8a8a8a'], ['#1b1b1b', '#ededeb', '#8a8a8a'], ['#8c8c8c', '#7e7e7e', '#f4f4f4'], ['#3d3d3e', '#343435', '#e9e9e9']].map((c, i) => `<button class="sw" data-act="combo" data-v="${c}" aria-label="Color set ${i + 1}" style="background:linear-gradient(135deg,${c[0]} 50%,${c[1]} 50% 72%,${c[2]} 72%)"></button>`).join('')}</div></fieldset>
         <fieldset><legend>On the front</legend>${chips('d-emblem', { none: 'Nothing', crest: 'Crest', name: 'House name', text: 'Your words', art: 'Your artwork' }, d.emblem)}
         <label class="f"${d.emblem === 'text' ? '' : ' hidden'}>Words<input id="d-text" data-d="text" maxlength="40" value="${esc(d.text)}"></label>
         <label class="f"${d.emblem === 'art' ? '' : ' hidden'}>Artwork, a PNG with a clear background looks best<input id="d-art" type="file" accept="image/*" data-file="draft"></label>
@@ -101,10 +117,10 @@
         <div class="row"><button class="btn" data-act="publish">Add to the store</button><button class="btn line" data-act="bagdraft">Add to bag, size M</button><button class="link" data-act="fresh">Start again</button></div></div></section>`;
     },
     manage() {
-      const th = { ground: 'Background', deep: 'Dark panels', brown: 'Brown panels', gold: 'Gold', text: 'Text' };
+      const th = { ground: 'Background', panel: 'Behind products', text: 'Text and buttons' };
       return `<section class="band"><div class="manage"><div><h1>Manage</h1><p class="soft" style="margin-top:12px">Changes save as you type, in this browser only. To make them permanent, copy the settings and send them to whoever looks after the code.</p></div>
         <div class="two"><label class="f">Store name<input id="m-brand" data-m="brand" value="${esc(store.brand)}"></label><label class="f">Headline<input id="m-headline" data-m="headline" value="${esc(store.headline)}"></label><label class="f all">Introduction<textarea id="m-intro" data-m="intro">${esc(store.intro)}</textarea></label></div>
-        <fieldset><legend>Site colours</legend><div class="themes">${Object.entries(th).map(([k, n]) => `<label class="pick"><input type="color" id="t-${k}" data-theme-key="${k}" value="${esc(store.theme[k])}">${n}</label>`).join('')}</div></fieldset>
+        <fieldset><legend>Site colors</legend><div class="themes">${Object.entries(th).map(([k, n]) => `<label class="pick"><input type="color" id="t-${k}" data-theme-key="${k}" value="${esc(store.theme[k])}">${n}</label>`).join('')}</div></fieldset>
         <div><div class="head row" style="justify-content:space-between;margin-bottom:20px"><h2>Products</h2><a class="btn line" href="#studio">Design a new one</a></div>${store.products.map(editor).join('') || '<p>No products yet. Design one in the studio and it will appear here.</p>'}</div>
         <div class="row"><button class="btn" data-act="export">Copy store settings</button><button class="link" data-act="reset">Restore the original store</button></div></div></section>`;
     },
@@ -125,15 +141,15 @@
     const q = query.trim().toLowerCase();
     let ps = store.products.filter(p => (!t || p.type === t) && (!q || [p.name, p.fabric, TYPE_ONE[p.type], KNIT_NAMES[p.knit], ...p.colors.map(c => c[0])].join(' ').toLowerCase().includes(q)));
     if (sort !== 'featured') ps = [...ps].sort(sort === 'name' ? (a, b) => a.name.localeCompare(b.name) : (a, b) => sort === 'low' ? a.price - b.price : b.price - a.price);
-    return ps.map(card).join('') || `<p>Nothing matches. Try a garment, such as “hoodie”, or a colour, such as “ivory”.</p>`;
+    return ps.map(p => card(p)).join('') || `<p>Nothing matches. Try a garment, such as “hoodie”, or a color, such as “black”.</p>`;
   }
   const shots = p => `<div class="tile">${picture(p, pick.c, 1000, 1)}</div>` + (p.photo ? '' : [[.5, .22, .42], p.emblem && p.emblem !== 'none' ? (p.place === 'center' ? [.5, p.type === 'hoodie' ? .53 : .46, .36] : [.6, .36, .2]) : [.5, .6, .24]].map(v => `<div class="tile">${art(spec(p, pick.c), { w: 700, h: 700, view: v })}</div>`).join(''));
   const editor = p => `<details data-id="${p.id}"><summary>${picture(p, 0, 160)}<h3>${esc(p.name)}</h3><span class="price">${money(p.price)}</span></summary><div class="edit">
     <div class="two"><label class="f">Name<input id="n-${p.id}" data-p="name" value="${esc(p.name)}"></label><label class="f">Price in dollars<input id="p-${p.id}" data-p="price" type="number" min="0" value="${esc(p.price)}"></label>
     <label class="f all">Description<textarea id="x-${p.id}" data-p="desc">${esc(p.desc)}</textarea></label><label class="f">Fabric<input id="f-${p.id}" data-p="fabric" value="${esc(p.fabric)}"></label>
     <label class="f">Your own product photo<input id="i-${p.id}" type="file" accept="image/*" data-file="${p.id}"></label></div>
-    <fieldset><legend>Colours: body, trim, thread</legend><div class="cols">${p.colors.map((c, i) => `<div><input id="c-${p.id}-${i}" aria-label="Colour name" data-c="${i},0" value="${esc(c[0])}">${[1, 2, 3].map(j => `<input id="c-${p.id}-${i}-${j}" type="color" aria-label="${['', 'Body', 'Trim', 'Thread'][j]}" data-c="${i},${j}" value="${esc(c[j])}">`).join('')}<button class="link" data-act="delcolour" data-v="${i}"${p.colors.length < 2 ? ' hidden' : ''}>Remove</button></div>`).join('')}</div></fieldset>
-    <div class="row"><button class="btn line" data-act="addcolour">Add a colour</button>${p.photo ? '<button class="btn line" data-act="nophoto">Remove photo</button>' : ''}<a class="link" href="#item-${p.id}">View page</a><button class="link" data-act="del">Delete product</button></div></div></details>`;
+    <fieldset><legend>Colors: body, trim, thread</legend><div class="cols">${p.colors.map((c, i) => `<div><input id="c-${p.id}-${i}" aria-label="Color name" data-c="${i},0" value="${esc(c[0])}">${[1, 2, 3].map(j => `<input id="c-${p.id}-${i}-${j}" type="color" aria-label="${['', 'Body', 'Trim', 'Thread'][j]}" data-c="${i},${j}" value="${esc(c[j])}">`).join('')}<button class="link" data-act="delcolour" data-v="${i}"${p.colors.length < 2 ? ' hidden' : ''}>Remove</button></div>`).join('')}</div></fieldset>
+    <div class="row"><button class="btn line" data-act="addcolour">Add a color</button>${p.photo ? '<button class="btn line" data-act="nophoto">Remove photo</button>' : ''}<a class="link" href="#item-${p.id}">View page</a><button class="link" data-act="del">Delete product</button></div></div></details>`;
 
   /* ---------- routing, with shared-element transitions where supported ---------- */
   let current = null;
@@ -141,7 +157,7 @@
     const h = decodeURIComponent(location.hash.slice(1)) || 'home', i = h.indexOf('-'), page = i < 0 ? h : h.slice(0, i), arg = i < 0 ? '' : h.slice(i + 1);
     const known = Object.hasOwn(pages, page) && page !== 'missing';
     specs.clear(); todo.clear(); see.disconnect();
-    chrome(h); $('#main').innerHTML = known ? pages[page](arg) : pages.home(); watch(document);
+    chrome(h); $('#main').innerHTML = known ? pages[page](arg) : pages.home(); watch(document); fit();
     if (!keepScroll) scrollTo({ top: 0, behavior: 'instant' });
     $$('canvas[data-g]').slice(0, 2).forEach(paint); current = h;
   }
@@ -176,14 +192,14 @@
   const slug = n => { const base = n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'design'; let s = base, i = 2; while (find(s)) s = base + '-' + i++; return s; };
   const draftSpec = () => { const { name, price, ...s } = draft; return copy(s); };
   const acts = {
-    lead(e, v) { pick = { id: store.products[0].id, c: +v, size: '' }; }, bag: openBag, close: closeBag, skip: e => { e.preventDefault(); $('#main').focus(); },
+    bag: openBag, close: closeBag, skip: e => { e.preventDefault(); $('#main').focus(); },
     checkout() { closeBag(); location.hash = 'checkout'; }, browse() { closeBag(); location.hash = 'shop'; },
     more(e, v) { bag[v].qty++; saveBag(); openBag(); }, less(e, v) { if (--bag[v].qty < 1) bag.splice(v, 1); saveBag(); openBag(); }, drop(e, v) { bag.splice(v, 1); saveBag(); openBag(); },
     rail(e, v) { const r = $('.rail'); r.scrollBy({ left: v * r.firstElementChild.offsetWidth * 1.5, behavior: 'smooth' }); },
     colour(e, v, b) { pick.c = +v; const p = find(pick.id); $$('[data-act=colour]').forEach(x => x.setAttribute('aria-pressed', x === b)); $('#cname').textContent = p.colors[v][0]; $$('#shots canvas').forEach(c => { specs.get(c.dataset.g)[0] = spec(p, +v); queue(c); }); },
-    size(e, v, b) { pick.size = v; $('#slab').textContent = 'Size'; $('#slab').style.color = ''; $$('[data-act=size]').forEach(x => x.setAttribute('aria-pressed', x === b)); },
+    size(e, v, b) { pick.size = v; $('#slab').textContent = 'Size'; $('#slab').style.fontWeight = ''; $$('[data-act=size]').forEach(x => x.setAttribute('aria-pressed', x === b)); },
     add() {
-      if (!pick.size) { const l = $('#slab'); l.textContent = 'Choose a size first'; l.style.color = 'var(--gold)'; l.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
+      if (!pick.size) { const l = $('#slab'); l.textContent = 'Choose a size first'; l.style.fontWeight = 600; l.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
       const p = find(pick.id); put({ id: p.id, name: p.name, price: p.price, size: pick.size, colour: p.colors[pick.c][0], spec: spec(p, pick.c), photo: p.photo });
     },
     remix() { const p = find(pick.id); draft = { ...NEW_DRAFT, ...spec(p, pick.c), name: '', price: p.price }; draft.place ||= 'chest'; draft.size ||= 50; draft.emblem ||= 'none'; draft.text ||= ''; saveDraft(); location.hash = 'studio'; },
@@ -191,13 +207,13 @@
     fresh() { draft = { ...NEW_DRAFT }; saveDraft(); render(true); },
     publish() {
       const s = draftSpec(), name = draft.name.trim() || 'Untitled design', id = slug(name);
-      store.products.unshift({ id, name, type: s.type, price: +draft.price || 0, knit: s.knit, emblem: s.emblem, text: s.text, art: s.emblem === 'art' ? s.art : '', place: s.place, size: s.size, fabric: 'To be decided', desc: 'Designed in the studio.', colors: [['First colour', s.body, s.trim, s.thread]] });
+      store.products.unshift({ id, name, type: s.type, price: +draft.price || 0, knit: s.knit, emblem: s.emblem, text: s.text, art: s.emblem === 'art' ? s.art : '', place: s.place, size: s.size, fabric: 'To be decided', desc: 'Designed in the studio.', colors: [['First color', s.body, s.trim, s.thread]] });
       if (save() === true) { location.hash = 'item-' + id; toast('Added to the store'); } else store.products.shift();
     },
     bagdraft() { put({ id: 'custom', name: draft.name.trim() || 'Untitled design', price: +draft.price || 0, size: 'M', colour: 'Custom', spec: draftSpec() }); },
     del(e, v, b) { const id = b.closest('details').dataset.id, i = store.products.findIndex(p => p.id === id); undo = [i, store.products.splice(i, 1)[0]]; save(); render(true); toast('Product deleted', 'undo', 'Undo'); },
     undo() { if (undo) { store.products.splice(undo[0], 0, undo[1]); undo = null; save(); render(true); toast('Product restored'); } },
-    addcolour(e, v, b) { edit(b, p => p.colors.push([...p.colors.at(-1)].with(0, 'New colour'))); }, delcolour(e, v, b) { edit(b, p => p.colors.splice(v, 1)); }, nophoto(e, v, b) { edit(b, p => delete p.photo); },
+    addcolour(e, v, b) { edit(b, p => p.colors.push([...p.colors.at(-1)].with(0, 'New color'))); }, delcolour(e, v, b) { edit(b, p => p.colors.splice(v, 1)); }, nophoto(e, v, b) { edit(b, p => delete p.photo); },
     async export() { try { await navigator.clipboard.writeText(JSON.stringify(store, null, 2)); toast('Store settings copied'); } catch { toast('Copying is blocked in this browser.'); } },
     reset(e, v, b) { if (!armed) { armed = 1; b.textContent = 'Press again to lose your changes'; setTimeout(() => { armed = 0; if (b.isConnected) b.textContent = 'Restore the original store'; }, 4000); return; } armed = 0; store = copy(DEFAULT_STORE); save(); Garment.setBrand(store.brand); render(); toast('Original store restored'); }
   };
