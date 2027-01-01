@@ -4,7 +4,7 @@
    Flat silhouettes are turned into soft volume once per garment type, then a shader adds stitches and light. */
 const Garment = (() => {
   const W = 1000, H = 1150, /* drawn at 1:1.15, shown at 1:1.04 */ LW = 500, LH = 575;
-  const KNITS = { jersey: 0, cable: 1, rib: 2, monogram: 3, argyle: 4, fleece: 5, stripe: 6, quilt: 7 };
+  const KNITS = { jersey: 0, cable: 1, rib: 2, monogram: 3, argyle: 4, fleece: 5, stripe: 6, quilt: 7, rays: 8, wave: 9, sparkle: 10 };
   const MAT = { knit: 0, rib: 1, lining: 2, metal: 3, plain: 4, cord: 5 };
   let brandInitial = 'D', brandName = 'Maison Dorvane';
 
@@ -16,7 +16,7 @@ const Garment = (() => {
   const s = (d, mat, o) => ({ d, mat, ...o });
   const arms = [s(SLEEVE, 'knit', { arm: 1 }), s(CUFF, 'rib', { arm: 1 })];
   const crewNeck = [
-    s('M503 176C460 176 430 178 404 182C416 236 455 275 503 275Z', 'lining'),
+    s('M503 176C460 176 430 178 404 183L391 203C404 246 455 285 503 285Z', 'lining'),
     s('M503 158C458 158 424 166 400 184C430 196 462 200 503 200Z', 'rib', { dim: .6 })
   ];
   const SHAPES = {
@@ -152,11 +152,14 @@ const Garment = (() => {
   float strand(float x,float c,float r,float z){float d=(x-c)/r;return d*d<1.?sqrt(1.-d*d)*.75+z*.3:0.;}
   float braid(vec2 p){float t=p.y*2.*PI/150.,h=0.;for(int i=0;i<3;i++){float f=t+float(i)*2.*PI/3.;h=max(h,strand(p.x,sin(f)*27.,17.,sin(2.*f)));}return h;}
   float rope(vec2 p){float t=p.y*2.*PI/120.,h=0.;for(int i=0;i<2;i++){float f=t+float(i)*PI;h=max(h,strand(p.x,sin(f)*12.,13.,cos(f)));}return h;}
+  vec2 gO; /* turns part coordinates back into whole-garment ones, so rays and ripples run on across the sleeves */
   float macro(vec2 p,int k,int m){
     if(m==1) return 5.*pow(.5+.5*cos(p.x*2.*PI/13.),.7);
     if(m!=0) return 0.;
     if(k==1){float x=abs(p.x);float h=braid(p);h=max(h,rope(vec2(x-96.,p.y)));h=max(h,rope(vec2(x-166.,-p.y)));
       float r=max(smoothstep(6.,0.,abs(x-62.)),max(smoothstep(6.,0.,abs(x-131.)),smoothstep(6.,0.,abs(x-201.))));return 11.*h+4.*r;}
+    if(k==8){vec2 g=p+gO-vec2(500.,60.);float r=length(g);float f=abs(fract(atan(g.x,g.y)*8.+.5)*2.-1.);return r*.05*(1.-pow(f,1.5))*smoothstep(90.,260.,r);}
+    if(k==9){float f=fract(length((p+gO-vec2(500.,40.))*vec2(1.,.9))/46.)*2.-1.;return 17.*sqrt(max(0.,1.-f*f*.96));}
     if(k==2) return 7.*pow(.5+.5*cos(p.x*2.*PI/24.),.6);
     if(k==7){vec2 q=vec2(p.x+p.y,p.x-p.y)/74.;vec2 f=abs(fract(q)-.5);float d=.5-max(f.x,f.y);return 12.*(1.-exp(-d*7.));}
     return 0.;}
@@ -164,6 +167,7 @@ const Garment = (() => {
     if(m==2||m==3) return 0.;
     if(m==5) return .8*sin((p.x+p.y)*.9);
     if(k==5) return m==1?stitch(p,7.)*1.1:noise(p*.42)*1.1+noise(p*.9)*.7;
+    if(k>=8&&m==0) return stitch(p,6.)*.5;
     return stitch(p,(k==1||k==2)?9.:7.)*((k==1||k==2)?2.1:1.25);}
   float hgt(vec2 p,int k,int m){return macro(p,k,m)+fine(p,k,m);}
   vec3 lin(vec3 c){return pow(c,vec3(2.2));}
@@ -178,13 +182,18 @@ const Garment = (() => {
       p=P-q.yz; float c=cos(q.x),s=sin(q.x); p=vec2(c*p.x+s*p.y,-s*p.x+c*p.y); if(m==0) p+=nb*3.;
       nb+=(vec2(fbm(P*.011),fbm(P*.011+40.))-.45)*.55;
     }
-    int k=uKnit; float e=.9,h=hgt(p,k,m);
+    gO=P-p; int k=uKnit; float e=.9,h=hgt(p,k,m);
     vec2 nd=uCloth>.5?vec2(noise(P*.9)-.5,noise(P*.9+9.)-.5)*.35:vec2(h-hgt(p+vec2(e,0.),k,m),h-hgt(p+vec2(0.,e),k,m))/e;
     vec3 col=lin(uBody),thr=lin(uThread); float metal=0.,cav=mix(.62,1.,clamp(fine(p,k,m)/1.5,0.,1.));
     if(uCloth>.5) cav=1.; if(k==1&&m==0) cav*=mix(.7,1.,smoothstep(0.,7.,macro(p,k,m)));
-    if(m==1) {col=lin(uTrim);cav*=mix(.6,1.,macro(p,k,m)/5.);}
+    if(m==1) {col=lin(uTrim);cav=mix(cav,1.,.5)*mix(.74,1.,macro(p,k,m)/5.);}
     if(m==5) col=lin(uTrim); if(m==2) {col=lin(uBody)*.7;cav=1.;}
     if(m==3) {col=thr;metal=1.;cav=1.;}
+    if(k>=8&&m==0) {metal=.3;cav=mix(.9,1.,cav);}
+    if(k==8&&m==0) cav*=mix(.6,1.,smoothstep(0.,.55,macro(p,k,m)/(length(P-vec2(500.,60.))*.05)));
+    if(k==9&&m==0) cav*=mix(.6,1.,smoothstep(3.,12.,macro(p,k,m)));
+    if(k==10&&m==0){vec2 q=p/8.5;q.x+=.5*mod(floor(q.y),2.);vec2 c=floor(q),f=fract(q)-.5;float a=smoothstep(.5,.4,length(f));
+      nd=(vec2(hash(c),hash(c+7.3))-.5)*3.4*a;cav=mix(.5,1.,a);metal=.95*a;}
     if(k==2&&m==0) cav*=mix(.55,1.,macro(p,k,m)/7.);
     if(m==0&&k==3){float a=texture(uTile,p/170.).a;col=mix(col,thr,a*.85);metal=a*.35;}
     if(m==0&&k==4){vec2 q=vec2(p.x/118.,p.y/176.);vec2 f=abs(fract(q+.5)-.5);float d=f.x+f.y;col=mix(col,lin(uTrim),smoothstep(.505,.495,d));
@@ -201,7 +210,7 @@ const Garment = (() => {
     float d=max((dot(N,L)+.22)/1.22,0.),d2=max(dot(N,L2),0.); float sp=pow(max(dot(N,normalize(L+V)),0.),mix(14.,34.,metal));
     float rim=pow(1.-N.z,2.2);
     vec3 c=col*(d*1.36*vec3(1.)+d2*.26*vec3(1.)+.13)*cav*ao;
-    c+=(col*(uCloth>.5?1.6:.7)+(uCloth>.5?.0:.03))*rim*.55*ao*(.4+d); c+=sp*mix(uCloth>.5?col*.5:vec3(.018),col*1.5+.06,metal)*ao;
+    c+=(col*(uCloth>.5?1.6:.7)+(uCloth>.5?.0:.03))*rim*.55*ao*(.4+d); c+=sp*mix(uCloth>.5?col*.5:vec3(.018),col*1.5+(k==10&&m==0?.55:.06),metal)*ao;
     c=c/(1.+c*.22); o=vec4(pow(c,vec3(1./2.2)),1.)*alpha;
   }`;
 

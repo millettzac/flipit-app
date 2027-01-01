@@ -11,6 +11,13 @@
   /* A store saved under the first look keeps its edits, photos and added designs, and takes the new colors. */
   function newLook(s) {
     if (!s || s.look === DEFAULT_STORE.look) return s || {};
+    if (s.look === 2) {
+      for (const p of s.products) {
+        const was = SECOND_LOOK[p.id], now = was && DEFAULT_STORE.products.find(x => x.id === p.id); if (!now) continue;
+        for (const k in was) if (JSON.stringify(p[k]) === JSON.stringify(was[k])) p[k] = copy(now[k]);
+      }
+      s.look = 3; keep('store', s); return s;
+    }
     keep('store-first-look', s);
     const base = copy(DEFAULT_STORE), was = FIRST_LOOK, products = [];
     for (const p of s.products || []) {
@@ -22,7 +29,7 @@
     keep('store', out); return out;
   }
   let store = { ...copy(DEFAULT_STORE), ...newLook(load('store', null)) }, bag = load('bag', []), ship = load('ship', {});
-  const NEW_DRAFT = { type: 'turtleneck', knit: 'cable', body: '#1b1b1b', trim: '#151515', thread: '#e9e9e9', emblem: 'none', text: '', art: '', place: 'chest', size: 50, name: '', price: 950 };
+  const NEW_DRAFT = { type: 'turtleneck', knit: 'rays', body: '#1b1b1b', trim: '#151515', thread: '#e9e9e9', emblem: 'none', text: '', art: '', place: 'chest', size: 50, name: '', price: 950 };
   let draft = { ...NEW_DRAFT, ...load('draft', {}) }, query = '', sort = 'featured', pick = {}, zoomLight = null, order = null;
 
   const spec = (p, c = 0) => { const [, body, trim, thread] = p.colors[c] || p.colors[0]; return { type: p.type, knit: p.knit, emblem: p.emblem, text: p.text, art: p.art, place: p.place, size: p.size, body, trim, thread }; };
@@ -82,7 +89,7 @@
         <div class="foot"><p>${esc(store.headline)}</p><a class="link" href="#shop">Shop all</a></div></section>
         <section class="grid edit">${ps.slice(1, 6).map(p => card(p, 760)).join('')}</section>
         <section class="band done"><h2>${esc(store.intro)}</h2><a class="btn" href="#shop">See all ${ps.length} pieces</a></section>
-        <section class="macro">${art({ type: 'turtleneck', knit: 'cable', body: '#1e1e1e', trim: '#161616', thread: '#ffffff', emblem: 'none' }, { w: 1500, h: 860, view: [.5, .56, .36, .206] })}
+        <section class="macro">${art({ type: 'turtleneck', knit: 'wave', body: '#1e1e1e', trim: '#161616', thread: '#ffffff', emblem: 'none' }, { w: 1500, h: 860, view: [.5, .56, .36, .206] })}
         <div><h2>Make your own</h2><a class="btn" href="#studio">Open the studio</a></div></section>`;
     },
     shop(cat) {
