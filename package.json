@@ -5,6 +5,7 @@
   "main": "index.js",
   "scripts": {
     "start": "http-server web -p 8000",
+    "store": "http-server store -p 8080 -c-1",
     "build": "echo 'Build complete'",
     "cap:add:ios": "capacitor add ios",
     "cap:add:android": "capacitor add android",
